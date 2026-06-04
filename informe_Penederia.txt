@@ -1,0 +1,290 @@
+# Informe Técnico — Panadería D'Liz Dashboard
+
+> **Fecha:** 28 de abril de 2026  
+> **Revisión realizada por:** Arquitecto de Software Senior (AI)  
+> **Archivos analizados:** 20 archivos fuente (frontend + backend stub)
+
+---
+
+## 1. Resumen de la Arquitectura
+
+### 1.1 Stack Tecnológico Real (vs. Esperado)
+
+> [!CAUTION]
+> **Discrepancia crítica con la descripción del proyecto.** La solicitud menciona un ecosistema **.NET con emuladores Android y PostgreSQL**. Sin embargo, el código fuente revela un stack completamente diferente:
+
+| Aspecto | Descripción en solicitud | Realidad del código |
+|---|---|---|
+| **Runtime** | .NET / Android emulators | **Node.js** (Vite + Express) |
+| **Frontend** | Implícito MAUI/Xamarin | **React 19** + TypeScript SPA |
+| **Backend** | .NET con PostgreSQL | **Express 4** stub (sin DB) |
+| **Base de datos** | PostgreSQL | **Ninguna** — solo datos mock |
+| **Autenticación** | Login de administrador | **No implementada** |
+| **Mobile** | Emulador Android | **Web responsive** (CSS media queries) |
+
+### 1.2 Estructura del Proyecto
+
+```
+panadería-d'liz-dashboard/
+├── server/                    # Backend Express (stub)
+│   ├── index.ts               # Entry point — Express app, puerto 3001
+│   ├── controllers/
+│   │   └── product.controller.ts  # Único controller, retorna mock hardcoded
+│   └── routes/
+│       └── api.ts             # Único router, 1 endpoint GET /api/products
+├── src/                       # Frontend React
+│   ├── main.tsx               # Entry — ReactDOM.createRoot
+│   ├── App.tsx                # Root component — router manual con switch
+│   ├── index.css              # Tailwind v4 + tema custom "bakery"
+│   ├── components/layout/     # 3 componentes de layout
+│   │   ├── Navbar.tsx         # Sidebar desktop
+│   │   ├── Header.tsx         # Top bar con búsqueda
+│   │   └── MobileMenu.tsx     # Menú drawer animado
+│   ├── pages/                 # 6 vistas de negocio
+│   │   ├── Dashboard.tsx
+│   │   ├── Products.tsx
+│   │   ├── Inventory.tsx
+│   │   ├── Suppliers.tsx
+│   │   ├── Clients.tsx
+│   │   └── Orders.tsx
+│   ├── data/
+│   │   └── mock.ts            # Datos estáticos de demostración
+│   └── types/
+│       └── index.ts           # 8 interfaces TypeScript
+├── vite.config.ts             # Vite 6 + TailwindCSS v4 + proxy a backend
+├── package.json
+└── tsconfig.json
+```
+
+### 1.3 Patrones de Diseño Identificados
+
+| Patrón | Implementación | Evaluación |
+|---|---|---|
+| **SPA sin router** | Navegación vía `useState` en `App.tsx` con `switch/case` | ⚠️ No escalable. Sin URLs, sin deep-linking, sin historial del navegador |
+| **Datos Mock centralizados** | `src/data/mock.ts` con arrays tipados | ✅ Correcto para prototipo, pero sin capa de abstracción (servicio/repositorio) |
+| **Separación layout/pages** | `components/layout/` vs `pages/` | ✅ Buena separación inicial |
+| **Backend MVC parcial** | `routes/` → `controllers/` sin modelo ni servicio | ⚠️ Esqueleto sin funcionalidad real |
+
+### 1.4 Viabilidad a Largo Plazo
+
+> [!WARNING]
+> El proyecto actual es un **prototipo visual funcional** (UI mockup interactivo). No es una aplicación de producción. Carece de:
+> - Persistencia de datos
+> - Autenticación / autorización
+> - Validación de formularios
+> - Manejo de estado global
+> - Enrutamiento real
+> - Tests automatizados
+
+---
+
+## 2. Calidad del Código y Manejo de Errores
+
+### 2.1 Fortalezas
+
+- **TypeScript bien tipado:** Las 8 interfaces en [index.ts](file:///c:/Users/Jhonny/Downloads/panader%C3%ADa-d%27liz-dashboard/src/types/index.ts) reflejan fielmente el esquema relacional de la base de datos objetivo (con FKs como `id_proveedor`, `id_tamano`).
+- **Componentes presentacionales limpios:** Las páginas son funcionales, sin side effects innecesarios.
+- **Animaciones con Framer Motion:** Uso correcto de `AnimatePresence` + `motion.div` para transiciones de página.
+- **UI responsive:** Media queries via Tailwind (`hidden md:flex`, `sm:grid-cols-2`, etc.).
+
+### 2.2 Problemas Identificados
+
+#### P1 — Sin manejo de errores en frontend
+Ninguna página tiene `try/catch`, Error Boundaries, ni estados de error/loading. Si se integrara una API real, cualquier falla mostraría una pantalla en blanco.
+
+```tsx
+// Actual: renderizado directo sin protección
+{MOCK_PRODUCTOS.map((producto, i) => ( ... ))}
+
+// Recomendado: con loading/error states
+{isLoading ? <Skeleton /> : error ? <ErrorCard /> : products.map(...)}
+```
+
+#### P2 — Backend controller con datos duplicados
+[product.controller.ts](file:///c:/Users/Jhonny/Downloads/panader%C3%ADa-d%27liz-dashboard/server/controllers/product.controller.ts) tiene su propio array mock (`Pan Frances`, `Croissant`) **diferente** al mock del frontend (`Pan de Masa Madre`, `Croissant de Mantequilla`). Esto causaría inconsistencias al integrar.
+
+#### P3 — Búsqueda JOIN in-memory ineficiente
+Múltiples páginas realizan `Array.find()` para resolver relaciones FK:
+
+```tsx
+// Dashboard.tsx:42, Orders.tsx:38, Inventory.tsx:32, Products.tsx:47
+const cliente = MOCK_CLIENTES.find(c => c.id_cliente === pedido.id_cliente);
+const proveedor = MOCK_PROVEEDORES.find(p => p.id_proveedor === insumo.id_proveedor);
+```
+
+Con datos reales esto debería resolverse en el backend con `JOIN` SQL, no en el cliente.
+
+#### P4 — Duplicación del array `menuItems`
+El array de navegación está definido **idénticamente** en [Navbar.tsx](file:///c:/Users/Jhonny/Downloads/panader%C3%ADa-d%27liz-dashboard/src/components/layout/Navbar.tsx#L20-L27) y [MobileMenu.tsx](file:///c:/Users/Jhonny/Downloads/panader%C3%ADa-d%27liz-dashboard/src/components/layout/MobileMenu.tsx#L21-L28). Debería extraerse a una constante compartida.
+
+#### P5 — Import de `React` innecesario
+Todas las páginas importan `React` (`import React from 'react'`), pero con `"jsx": "react-jsx"` en tsconfig esto es innecesario desde React 17+.
+
+#### P6 — Prop `toggleMobileMenu` no utilizada en Navbar
+```tsx
+// Navbar.tsx:19 — destructura pero nunca usa toggleMobileMenu
+export const Navbar: React.FC<NavbarProps> = ({ activeView, setActiveView }) => {
+```
+
+#### P7 — Datos hardcodeados en Dashboard
+Los stats del dashboard (`$1,240.50`, `12 pendientes`, `4 Insumos`, `8 clientes nuevos`) son literales estáticos, no calculados a partir de los datos mock.
+
+---
+
+## 3. Seguridad y Autenticación
+
+> [!CAUTION]
+> **No existe ninguna implementación de autenticación ni autorización en el proyecto actual.**
+
+### 3.1 Análisis del Flujo de Login
+
+**No hay flujo de login.** No existe:
+- Página de login
+- Modelo de usuario/administrador
+- Middleware de autenticación en Express
+- Gestión de sesiones, JWT, ni cookies
+- Protección de rutas
+
+### 3.2 Seguridad del Backend
+
+| Vulnerabilidad | Severidad | Detalle |
+|---|---|---|
+| **CORS abierto** | 🔴 Alta | `app.use(cors())` sin opciones — permite peticiones desde **cualquier origen** |
+| **Sin rate limiting** | 🟡 Media | Ningún middleware de throttling en Express |
+| **Sin validación de input** | 🟡 Media | `express.json()` sin límite de payload size |
+| **Sin helmet/headers de seguridad** | 🟡 Media | No se usan headers como CSP, X-Frame-Options, etc. |
+| **API key de Gemini expuesta al cliente** | 🔴 Alta | `vite.config.ts` inyecta `GEMINI_API_KEY` vía `define`, lo que la incluye en el bundle del cliente |
+
+### 3.3 Exposición de API Key
+
+```typescript
+// vite.config.ts:11 — PELIGRO: la API key queda en el JavaScript del navegador
+define: {
+  'process.env.GEMINI_API_KEY': JSON.stringify(env.GEMINI_API_KEY),
+},
+```
+
+Esto significa que **cualquier usuario puede extraer la API key** del código fuente del navegador. La API key de Gemini debería usarse exclusivamente en el servidor.
+
+### 3.4 Credenciales en `.env.example`
+
+El `.env.example` contiene placeholders (`MY_GEMINI_API_KEY`), lo cual es correcto. Sin embargo, `.gitignore` excluye `.env*` pero incluye `.env.example` — esto es adecuado.
+
+---
+
+## 4. Entorno y Compatibilidad
+
+### 4.1 Compatibilidad con Dispositivos Móviles
+
+> [!IMPORTANT]
+> Este proyecto **no es una app nativa ni híbrida**. Es una **web responsive** que se ejecuta en navegadores. No existe código para emuladores Android ni configuración de .NET MAUI/Xamarin.
+
+| Aspecto | Estado | Notas |
+|---|---|---|
+| Layout responsive | ✅ Funcional | Grid de Tailwind con breakpoints `sm:`, `md:`, `lg:`, `xl:` |
+| Menú mobile | ✅ Implementado | Drawer animado con Framer Motion |
+| FAB (Floating Action) | ✅ Presente | Botón `+` visible solo en mobile (`md:hidden`) |
+| Touch targets | ⚠️ Parcial | Algunos botones (`Settings`, `Plus` en Products) son de solo 32px — mínimo recomendado iOS/Android es 44px |
+| Tabla en mobile | ❌ Problemático | Las tablas de Inventario y Pedidos no son responsive — se desbordan horizontalmente |
+| `select-none` global | ⚠️ Cuestionable | `App.tsx:47` aplica `select-none` a toda la app — impide copiar texto |
+
+### 4.2 Problemas de Compilación y Configuración
+
+| Problema | Archivo | Detalle |
+|---|---|---|
+| Carácter corrupto en comentario | [vite.config.ts:20](file:///c:/Users/Jhonny/Downloads/panader%C3%ADa-d%27liz-dashboard/vite.config.ts#L20) | `Do not modifyâfile watching` — el carácter `â` indica corrupción UTF-8 |
+| `vite` duplicado en dependencias | [package.json](file:///c:/Users/Jhonny/Downloads/panader%C3%ADa-d%27liz-dashboard/package.json) | `vite ^6.2.0` aparece en **ambas** `dependencies` y `devDependencies` |
+| `clean` script no portable | package.json:12 | `rm -rf dist` no funciona en **cmd.exe** de Windows (solo PowerShell/Git Bash) |
+| Título genérico | [index.html:6](file:///c:/Users/Jhonny/Downloads/panader%C3%ADa-d%27liz-dashboard/index.html#L6) | `<title>My Google AI Studio App</title>` — debería ser `Panadería D'Liz` |
+| Sin meta description | index.html | Falta SEO básico |
+| Alias `@` apunta a raíz | vite.config.ts:15 | `'@': path.resolve(__dirname, '.')` — convencionalmente debería apuntar a `./src` |
+| `@google/genai` sin uso | package.json:16 | Dependencia instalada pero nunca importada en el código |
+
+### 4.3 Dependencias No Utilizadas
+
+```
+@google/genai        → No se importa en ningún archivo
+autoprefixer         → No se referencia (Tailwind v4 lo maneja internamente)
+```
+
+---
+
+## 5. Plan de Acción Priorizado
+
+### Fase 1 — Correcciones Críticas (Inmediatas)
+
+| # | Acción | Archivo(s) | Esfuerzo |
+|---|---|---|---|
+| 1.1 | **Eliminar exposición de API Key al cliente** — Mover llamadas a Gemini al backend Express | `vite.config.ts`, `server/` | 2h |
+| 1.2 | **Configurar CORS restrictivo** — Limitar a `localhost:3000` en dev y dominio de producción | `server/index.ts` | 15min |
+| 1.3 | **Corregir título HTML** — Cambiar a `Panadería D'Liz - Panel de Gestión` | `index.html` | 5min |
+| 1.4 | **Eliminar `vite` duplicado** de `dependencies` (dejarlo solo en `devDependencies`) | `package.json` | 5min |
+| 1.5 | **Corregir carácter corrupto** en comentario de `vite.config.ts` | `vite.config.ts` | 5min |
+
+### Fase 2 — Fundamentos de Arquitectura (1-2 semanas)
+
+| # | Acción | Detalle |
+|---|---|---|
+| 2.1 | **Implementar React Router** | Reemplazar el `switch/case` con `react-router-dom` v6. Habilita URLs, historial, deep-linking |
+| 2.2 | **Crear capa de servicios API** | `src/services/api.ts` con funciones `getProducts()`, `getOrders()`, etc. usando `fetch` |
+| 2.3 | **Implementar estados loading/error** | Custom hook `useApi()` que maneje `loading`, `error`, `data` |
+| 2.4 | **Integrar PostgreSQL en backend** | Instalar `pg` o `prisma`, crear connection pool, migrar controllers para hacer queries reales |
+| 2.5 | **Extraer constantes compartidas** | Mover `menuItems` a `src/constants/navigation.ts` |
+
+### Fase 3 — Autenticación y Seguridad (2-3 semanas)
+
+| # | Acción | Detalle |
+|---|---|---|
+| 3.1 | **Diseñar página de Login** | Crear `src/pages/Login.tsx` con formulario email/password |
+| 3.2 | **Implementar JWT en backend** | `jsonwebtoken` + middleware `authGuard` en Express |
+| 3.3 | **Crear tabla `usuarios`** en PostgreSQL | Con campos `id`, `email`, `password_hash`, `rol`, `created_at` |
+| 3.4 | **Hash de contraseñas** | Usar `bcrypt` — **nunca** almacenar passwords en texto plano |
+| 3.5 | **Agregar `helmet`** | Headers de seguridad HTTP |
+| 3.6 | **Rate limiting** | `express-rate-limit` en endpoints de login |
+
+### Fase 4 — Calidad y Mantenibilidad (Continuo)
+
+| # | Acción | Detalle |
+|---|---|---|
+| 4.1 | **Agregar Error Boundaries** | Componente React que capture errores de renderizado |
+| 4.2 | **Eliminar imports innecesarios** | Quitar `import React from 'react'` de todos los archivos |
+| 4.3 | **Hacer tablas responsive** | Usar patrón card-based en mobile para Inventario y Pedidos |
+| 4.4 | **Aumentar touch targets** | Mínimo 44×44px en todos los botones interactivos |
+| 4.5 | **Agregar tests** | Vitest + Testing Library para componentes críticos |
+| 4.6 | **Limpiar dependencias** | Eliminar `@google/genai` y `autoprefixer` si no se usan |
+
+---
+
+## Diagrama de Arquitectura Actual vs. Objetivo
+
+```mermaid
+graph TB
+    subgraph "Estado Actual"
+        A[Browser] --> B["React SPA<br/>(useState router)"]
+        B --> C["Mock Data<br/>(arrays estáticos)"]
+        B -.->|"proxy /api"| D["Express Stub<br/>(1 endpoint)"]
+        D --> E["Mock hardcoded<br/>(sin DB)"]
+    end
+
+    subgraph "Arquitectura Objetivo"
+        F[Browser] --> G["React SPA<br/>(React Router)"]
+        G --> H["API Service Layer<br/>(fetch + hooks)"]
+        H -->|"JWT Auth"| I["Express API<br/>(controllers + middleware)"]
+        I --> J["PostgreSQL<br/>(Prisma ORM)"]
+        I --> K["Auth Middleware<br/>(bcrypt + JWT)"]
+    end
+```
+
+---
+
+## Conclusión
+
+El proyecto Panadería D'Liz Dashboard es actualmente un **prototipo de interfaz de usuario** bien diseñado visualmente, construido con React 19 + Tailwind v4. La UI es atractiva, responsive y con animaciones fluidas.
+
+Sin embargo, **no es una aplicación funcional**: no tiene base de datos, autenticación, validación, ni lógica de negocio real. El backend Express es un esqueleto con un único endpoint placeholder.
+
+La brecha más importante entre la descripción del proyecto (ecosistema .NET + PostgreSQL + autenticación) y la realidad del código sugiere que:
+1. El proyecto está en una **fase muy temprana** de desarrollo (solo maquetación)
+2. O existe un **repositorio separado** con el backend .NET que no fue incluido en esta revisión
+
+**Recomendación principal:** Seguir el plan de acción por fases, priorizando la integración de PostgreSQL y la autenticación antes de agregar más vistas o funcionalidades de UI.
